@@ -78,6 +78,11 @@ const R2ImageUploader: FC<Props> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Alt tự điền từ tên file ảnh đầu tiên: không được dùng chung cho các ảnh khác
+  const autoAltRef = useRef("");
+  // Ảnh đã upload thành công (theo id), giữ lại qua các lần bấm "thử lại"
+  const uploadedRef = useRef<Map<string, { url: string; key: string; altText: string }>>(new Map());
+  const [uploadedCount, setUploadedCount] = useState(0);
 
   const addFiles = useCallback((filesToAdd: File[]) => {
     const validFiles: UploaderFileItem[] = [];
@@ -107,7 +112,9 @@ const R2ImageUploader: FC<Props> = ({
         if (next.length === 1) {
           setAltText((currentAlt) => {
             if (!currentAlt) {
-              return next[0].file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+              const auto = next[0].file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+              autoAltRef.current = auto;
+              return auto;
             }
             return currentAlt;
           });
@@ -166,6 +173,7 @@ const R2ImageUploader: FC<Props> = ({
       if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
       return prev.filter((it) => it.id !== id);
     });
+    if (uploadedRef.current.delete(id)) setUploadedCount(uploadedRef.current.size);
   };
 
   const clearSelection = () => {
@@ -174,15 +182,35 @@ const R2ImageUploader: FC<Props> = ({
     });
     setFileList([]);
     setAltText("");
+    autoAltRef.current = "";
+    uploadedRef.current = new Map();
+    setUploadedCount(0);
     setCaption("");
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   };
 
+  /** Chèn các ảnh đã upload thành công vào bài (theo thứ tự trong danh sách) rồi đóng. */
+  const insertUploaded = () => {
+    const items = fileList
+      .map((it) => uploadedRef.current.get(it.id))
+      .filter((it): it is { url: string; key: string; altText: string } => Boolean(it));
+    if (items.length === 0) return;
+    onSuccess({
+      url: items[0].url,
+      key: items[0].key,
+      altText: items[0].altText,
+      caption: caption.trim(),
+      items,
+    });
+    clearSelection();
+  };
+
   const handleUpload = async () => {
     const pendingItems = fileList.filter((it) => it.status === "pending" || it.status === "error");
     if (pendingItems.length === 0) {
+      if (uploadedRef.current.size > 0) return insertUploaded();
       toast.error("Vui lòng chọn ảnh trước khi upload!");
       return;
     }
@@ -191,7 +219,10 @@ const R2ImageUploader: FC<Props> = ({
     const dest = targetFolder || selectedFolder || "";
     let firstUploaded: { url: string; key: string } | null = null;
     const uploadedItems: { url: string; key: string; altText: string }[] = [];
-    const typedAlt = altText.trim();
+    const rawAlt = altText.trim();
+    // Nhiều ảnh mà alt vẫn là giá trị tự điền từ tên ảnh đầu -> mỗi ảnh lấy alt theo tên file của nó
+    const typedAlt =
+      pendingItems.length > 1 && rawAlt === autoAltRef.current.trim() ? "" : rawAlt;
     // Upload nhiều ảnh: alt nhập tay dùng chung, nếu trống thì lấy theo tên file
     const altFromName = (name: string) => name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim();
     let successCount = 0;
@@ -261,11 +292,13 @@ const R2ImageUploader: FC<Props> = ({
           if (!firstUploaded) {
             firstUploaded = { url: finalUrl, key: finalKey };
           }
-          uploadedItems.push({
+          const uploaded = {
             url: finalUrl,
             key: finalKey,
             altText: typedAlt || altFromName(current.file.name),
-          });
+          };
+          uploadedItems.push(uploaded);
+          uploadedRef.current.set(current.id, uploaded);
           setFileList((prev) =>
             prev.map((it) => (it.id === current.id ? { ...it, status: "success", progress: 100 } : it))
           );
@@ -283,24 +316,22 @@ const R2ImageUploader: FC<Props> = ({
     }
 
     setUploading(false);
+    setUploadedCount(uploadedRef.current.size);
+
+    const failedCount = pendingItems.length - successCount;
+    if (failedCount > 0) {
+      // Giữ hộp thoại mở để thử lại ảnh lỗi, hoặc bỏ ảnh lỗi rồi chèn các ảnh đã tải
+      if (uploadedRef.current.size > 0) {
+        toast.warning(
+          `${failedCount} ảnh tải lên bị lỗi. Bấm "Thử lại" cho các ảnh lỗi, hoặc "Chèn ${uploadedRef.current.size} ảnh đã tải".`
+        );
+      }
+      return;
+    }
 
     if (successCount > 0 && firstUploaded) {
-      if (successCount < pendingItems.length) {
-        toast.warning(
-          `Upload được ${successCount}/${pendingItems.length} ảnh. Chỉ những ảnh thành công được chèn vào bài.`
-        );
-      } else {
-        toast.success(`Upload thành công ${successCount} ảnh lên Cloudflare R2!`);
-      }
-      // Callback cho parent component
-      onSuccess({
-        url: firstUploaded.url,
-        key: firstUploaded.key,
-        altText: uploadedItems[0]?.altText || typedAlt,
-        caption: caption.trim(),
-        items: uploadedItems,
-      });
-      clearSelection();
+      toast.success(`Upload thành công ${successCount} ảnh lên Cloudflare R2!`);
+      insertUploaded();
     }
   };
 
@@ -693,17 +724,31 @@ const R2ImageUploader: FC<Props> = ({
                 >
                   Hủy bỏ
                 </button>
+                {uploadedCount > 0 && fileList.some((it) => it.status === "error") && (
+                  <button
+                    type="button"
+                    onClick={insertUploaded}
+                    disabled={uploading}
+                    className="px-4 py-2 text-xs font-semibold text-[#105d97] bg-white dark:bg-gray-800 border border-[#105d97] rounded-lg hover:bg-sky-50 cursor-pointer disabled:opacity-50"
+                  >
+                    Chèn {uploadedCount} ảnh đã tải
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleUpload}
-                  disabled={uploading || fileList.filter((it) => it.status === "pending" || it.status === "error").length === 0}
+                  disabled={uploading || (fileList.filter((it) => it.status === "pending" || it.status === "error").length === 0 && uploadedCount === 0)}
                   className="px-5 py-2 text-xs font-bold text-white bg-[#105d97] hover:bg-[#0c4672] rounded-lg transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <AiOutlineCloudUpload size={16} />
                   <span>
                     {uploading
                       ? "Đang tải ảnh lên..."
-                      : `Bắt đầu tải lên (${fileList.filter((it) => it.status === "pending" || it.status === "error").length} ảnh)`}
+                      : fileList.some((it) => it.status === "error")
+                        ? `Thử lại (${fileList.filter((it) => it.status === "error").length} ảnh lỗi)`
+                        : fileList.some((it) => it.status === "pending")
+                          ? `Bắt đầu tải lên (${fileList.filter((it) => it.status === "pending" || it.status === "error").length} ảnh)`
+                          : `Chèn ${uploadedCount} ảnh vào bài`}
                   </span>
                 </button>
               </div>

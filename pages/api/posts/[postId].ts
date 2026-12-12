@@ -237,6 +237,9 @@ const updatePost: NextApiHandler = async (req, res) => {
     } else if (thumbnailUrl && thumbnailUrl.trim() && thumbnailUrl !== post.thumbnail?.url) {
       // URL từ gallery - lưu trực tiếp URL (không cần upload lại)
       post.thumbnail = { url: thumbnailUrl.trim() };
+    } else if ((body as any).removeThumbnail === "true" && !thumbnailUrl?.trim()) {
+      // Chỉ gỡ ảnh khỏi bài, không xóa file gốc (có thể đang dùng ở nơi khác)
+      post.thumbnail = undefined;
     }
 
     await post.save();

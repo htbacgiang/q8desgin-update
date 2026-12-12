@@ -14,40 +14,88 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-async function callGemini(prompt: string, apiKey: string) {
-  const models = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.5-flash"];
+function getGeminiApiKeys(): string[] {
+  const rawKeys = [
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_1,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    ...(process.env.GEMINI_API_KEYS ? process.env.GEMINI_API_KEYS.split(",") : []),
+  ];
+
+  const uniqueKeys = new Set<string>();
+  for (const key of rawKeys) {
+    const trimmed = (key || "").trim();
+    if (trimmed) uniqueKeys.add(trimmed);
+  }
+  return Array.from(uniqueKeys);
+}
+
+async function callGemini(prompt: string, apiKeys: string[]) {
+  const models = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"];
   let lastError = "";
 
-  for (const model of models) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
+  for (let keyIdx = 0; keyIdx < apiKeys.length; keyIdx++) {
+    const apiKey = apiKeys[keyIdx];
+    const endpoints = apiKey.startsWith("AQ.")
+      ? [
+          (m: string) => `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${apiKey}`,
+          (m: string) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`,
+        ]
+      : [
+          (m: string) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`,
+          (m: string) => `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${apiKey}`,
+        ];
 
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-        }),
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
+    for (const buildUrl of endpoints) {
+      let keyExhausted = false;
 
-      const data = await res.json();
-      if (res.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
-        return data.candidates[0].content.parts[0].text;
+      for (const model of models) {
+        try {
+          const url = buildUrl(model);
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 25000);
+
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+            }),
+            signal: controller.signal,
+          });
+          clearTimeout(timeout);
+
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
+            return data.candidates[0].content.parts[0].text;
+          }
+
+          lastError = data.error?.message || `Model ${model} trả về mã ${res.status}`;
+          console.warn(`Gemini key #${keyIdx + 1} (${model}) issue [${res.status}]:`, lastError);
+
+          if (
+            res.status === 401 ||
+            res.status === 403 ||
+            (res.status === 400 && /API key|key not valid/i.test(lastError))
+          ) {
+            break;
+          }
+          if (res.status === 429) {
+            keyExhausted = true;
+            break;
+          }
+        } catch (err: any) {
+          lastError = err.message || `Lỗi kết nối tới ${model}`;
+          console.warn(`Gemini key #${keyIdx + 1} (${model}) fetch exception:`, lastError);
+        }
       }
 
-      lastError = data.error?.message || `Model ${model} trả về mã ${res.status}`;
-      console.warn(`Gemini model ${model} issue:`, lastError);
-    } catch (err: any) {
-      lastError = err.message || `Lỗi kết nối tới ${model}`;
-      console.warn(`Gemini model ${model} fetch exception:`, lastError);
+      if (keyExhausted) break;
     }
   }
 
-  throw new Error(lastError || "Tất cả các mô hình Gemini đều không phản hồi.");
+  throw new Error(lastError || "Tất cả các mô hình và API key Gemini đều không phản hồi.");
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -58,8 +106,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!(await requireAdmin(req, res))) return;
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const apiKeys = getGeminiApiKeys();
+  if (apiKeys.length === 0) {
     return res.status(500).json({
       error: "Chưa cấu hình GEMINI_API_KEY trong file .env của hệ thống.",
     });
@@ -97,7 +145,7 @@ Yêu cầu:
 Tiêu đề bài viết: ${cleanTitle || "Chưa có tiêu đề"}
 Nội dung bài viết: ${cleanContent.slice(0, 3500)}`;
 
-      const rawDesc = await callGemini(prompt, apiKey);
+      const rawDesc = await callGemini(prompt, apiKeys);
       let description = rawDesc.trim().replace(/^["']|["']$/g, "").trim();
 
       if (description.length > 195) {
@@ -131,7 +179,7 @@ Cấu trúc JSON:
 Tiêu đề bài viết: ${cleanTitle || "Chưa có tiêu đề"}
 Nội dung bài viết: ${cleanContent.slice(0, 3500)}`;
 
-      const rawFaqs = await callGemini(prompt, apiKey);
+      const rawFaqs = await callGemini(prompt, apiKeys);
       let cleanJson = rawFaqs.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
 
       const match = cleanJson.match(/\[[\s\S]*\]/);

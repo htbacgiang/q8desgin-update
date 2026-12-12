@@ -132,6 +132,8 @@ const createNewPost: NextApiHandler = async (req, res) => {
         thumbnailUrl !== existingPost.thumbnail?.url
       ) {
         existingPost.thumbnail = { url: thumbnailUrl.trim() };
+      } else if ((body as any).removeThumbnail === "true" && !thumbnailUrl?.trim()) {
+        existingPost.thumbnail = undefined;
       }
 
       await existingPost.save();
