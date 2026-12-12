@@ -10,7 +10,7 @@ import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { Table, TableRow, TableHeader, TableCell } from "@tiptap/extension-table";
-import { Link } from "@tiptap/extension-link";
+import { SeoLink as Link } from "./SeoLink";
 
 import ToolBar from "./ToolBar";
 import EditLink from "./Link/EditLink";
@@ -330,23 +330,48 @@ const Editor: FC<Props> = ({
       }
     }
 
-    (editor.chain().focus() as any)
-      .setImage({
-        src: result.src,
-        alt: result.altText || "",
-        caption: result.caption || "",
+    let chain = (editor.chain().focus() as any).setImage({
+      src: result.src,
+      alt: result.altText || "",
+      caption: result.caption || "",
+      width: result.width || "100%",
+      aspectRatio: result.aspectRatio || "auto",
+      alignment: result.alignment || "center",
+      objectFit: result.objectFit || "cover",
+      objectPosition: result.objectPosition || "50% 50%",
+      pos: target?.from,
+    });
+    // Upload nhiều ảnh: chèn tiếp các ảnh còn lại ngay sau ảnh trước (setImage đặt con trỏ sau ảnh vừa chèn)
+    (result.extra || []).forEach((img) => {
+      chain = chain.setImage({
+        src: img.src,
+        alt: img.altText || "",
         width: result.width || "100%",
         aspectRatio: result.aspectRatio || "auto",
         alignment: result.alignment || "center",
-        objectFit: result.objectFit || "cover",
-        objectPosition: result.objectPosition || "50% 50%",
-        pos: target?.from,
-      })
-      .run();
+      });
+    });
+    chain.run();
+  };
+
+  // Đưa con trỏ về vị trí đã lưu trước khi mở modal (tránh chèn sai chỗ)
+  const restoreSelection = () => {
+    if (!editor) return;
+    const target = lastSelectionRef.current;
+    if (!target || typeof target.from !== "number") return;
+    try {
+      const docSize = editor.state.doc.content.size;
+      const validFrom = Math.min(Math.max(0, target.from), docSize);
+      const validTo = Math.min(Math.max(0, target.to), docSize);
+      editor.commands.setTextSelection({ from: validFrom, to: validTo });
+    } catch (err) {
+      console.warn("Không thể khôi phục vị trí con trỏ:", err);
+    }
   };
 
   const handleR2GallerySelection = (galleryImages: GalleryImage[], title?: string) => {
     if (!editor || galleryImages.length === 0) return;
+    restoreSelection();
     editor
       .chain()
       .focus()

@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { CopyObjectCommand, DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import r2Client, { R2_BUCKET_NAME, isR2Configured, getPublicUrl, getUniqueR2Key } from "../../../lib/r2";
 import { requireAdmin } from "../../../lib/adminAuth";
+import { findImageUsage } from "../../../lib/r2-usage";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -18,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { key, targetFolder } = req.body || {};
+    const { key, targetFolder, force } = req.body || {};
 
     if (!key || typeof key !== "string") {
       return res.status(400).json({ error: "Thiếu thông tin key của ảnh cần di chuyển" });
@@ -49,6 +50,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const filename = cleanSourceKey.split("/").pop() || "";
     if (!filename) {
       return res.status(400).json({ error: "Tên file không hợp lệ" });
+    }
+
+    // Ảnh đã nằm sẵn trong thư mục đích: không làm gì (tránh bị đổi tên thành ten-1 rồi xóa bản gốc)
+    const sourceFolder = cleanSourceKey.includes("/")
+      ? cleanSourceKey.slice(0, cleanSourceKey.lastIndexOf("/"))
+      : "";
+    if (sourceFolder.toLowerCase() === cleanTargetFolder) {
+      return res.status(200).json({
+        message: "Ảnh đã ở trong thư mục này rồi",
+        key: cleanSourceKey,
+        newKey: cleanSourceKey,
+        url: getPublicUrl(cleanSourceKey),
+      });
+    }
+
+    // Chuyển ảnh sẽ đổi URL: các bài đang dùng ảnh sẽ mất hình -> hỏi lại trước
+    if (force !== true) {
+      const usage = await findImageUsage(getPublicUrl(cleanSourceKey));
+      if (usage.length > 0) {
+        return res.status(409).json({
+          error: "Ảnh đang được sử dụng",
+          code: "IMAGE_IN_USE",
+          usage,
+        });
+      }
     }
 
     // 3. Tính destination key (dùng getUniqueR2Key để tránh ghi đè nếu thư mục đích đã có file trùng tên)

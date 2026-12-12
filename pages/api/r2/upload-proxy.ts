@@ -3,6 +3,7 @@ import { IncomingForm } from "formidable";
 import { uploadToR2 } from "../../../lib/r2-upload";
 import { isR2Configured } from "../../../lib/r2";
 import { requireAdmin } from "../../../lib/adminAuth";
+import { MAX_IMAGE_SIZE, isImageContentType } from "../../../utils/r2Limits";
 
 export const config = {
   api: { bodyParser: false },
@@ -12,7 +13,7 @@ const parseForm = (req: NextApiRequest): Promise<{ files: any; fields: any }> =>
   return new Promise((resolve, reject) => {
     const form = new IncomingForm({
       keepExtensions: true,
-      maxFileSize: 25 * 1024 * 1024, // 25MB
+      maxFileSize: MAX_IMAGE_SIZE,
     });
 
     form.parse(req, (err, fields, files) => {
@@ -44,9 +45,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: "Không tìm thấy file tải lên" });
     }
 
+    if (!isImageContentType(fileObj.mimetype)) {
+      return res.status(400).json({ error: "Chỉ cho phép upload file hình ảnh" });
+    }
+
     const folder = Array.isArray(fields.folder) ? fields.folder[0] : fields.folder || "uploads";
     const originalFilename = fileObj.originalFilename || fileObj.newFilename || "image.png";
-    const result = await uploadToR2(fileObj.filepath, folder, originalFilename);
+    const result = await uploadToR2(fileObj.filepath, folder, originalFilename, fileObj.mimetype);
 
     return res.status(200).json({
       publicUrl: result.url,

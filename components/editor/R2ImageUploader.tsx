@@ -1,5 +1,6 @@
 import { FC, useState, useRef, useEffect, useCallback, DragEvent, ChangeEvent } from "react";
 import axios from "axios";
+import { MAX_IMAGE_SIZE, MAX_IMAGE_SIZE_LABEL } from "../../utils/r2Limits";
 import { AiOutlineCloudUpload } from "react-icons/ai";
 import {
   FiImage,
@@ -25,6 +26,8 @@ export interface UploadSuccessPayload {
   aspectRatio?: string;
   alignment?: "left" | "center" | "right";
   objectFit?: "cover" | "contain";
+  /** Toàn bộ ảnh đã upload thành công (theo thứ tự), dùng khi upload nhiều ảnh */
+  items?: { url: string; key: string; altText: string }[];
 }
 
 export interface UploaderFileItem {
@@ -81,6 +84,10 @@ const R2ImageUploader: FC<Props> = ({
     filesToAdd.forEach((f) => {
       if (!f.type.startsWith("image/")) {
         toast.error(`File "${f.name}" không phải hình ảnh hợp lệ!`);
+        return;
+      }
+      if (f.size > MAX_IMAGE_SIZE) {
+        toast.error(`File "${f.name}" vượt quá ${MAX_IMAGE_SIZE_LABEL}.`);
         return;
       }
       validFiles.push({
@@ -183,6 +190,10 @@ const R2ImageUploader: FC<Props> = ({
     setUploading(true);
     const dest = targetFolder || selectedFolder || "";
     let firstUploaded: { url: string; key: string } | null = null;
+    const uploadedItems: { url: string; key: string; altText: string }[] = [];
+    const typedAlt = altText.trim();
+    // Upload nhiều ảnh: alt nhập tay dùng chung, nếu trống thì lấy theo tên file
+    const altFromName = (name: string) => name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim();
     let successCount = 0;
 
     for (let i = 0; i < pendingItems.length; i++) {
@@ -197,6 +208,7 @@ const R2ImageUploader: FC<Props> = ({
         const { data: presignedData } = await axios.post("/api/r2/upload", {
           filename: current.file.name,
           contentType: current.file.type || "application/octet-stream",
+          size: current.file.size,
           folder: dest,
         });
 
@@ -249,6 +261,11 @@ const R2ImageUploader: FC<Props> = ({
           if (!firstUploaded) {
             firstUploaded = { url: finalUrl, key: finalKey };
           }
+          uploadedItems.push({
+            url: finalUrl,
+            key: finalKey,
+            altText: typedAlt || altFromName(current.file.name),
+          });
           setFileList((prev) =>
             prev.map((it) => (it.id === current.id ? { ...it, status: "success", progress: 100 } : it))
           );
@@ -268,13 +285,20 @@ const R2ImageUploader: FC<Props> = ({
     setUploading(false);
 
     if (successCount > 0 && firstUploaded) {
-      toast.success(`Upload thành công ${successCount}/${pendingItems.length} ảnh lên Cloudflare R2!`);
+      if (successCount < pendingItems.length) {
+        toast.warning(
+          `Upload được ${successCount}/${pendingItems.length} ảnh. Chỉ những ảnh thành công được chèn vào bài.`
+        );
+      } else {
+        toast.success(`Upload thành công ${successCount} ảnh lên Cloudflare R2!`);
+      }
       // Callback cho parent component
       onSuccess({
         url: firstUploaded.url,
         key: firstUploaded.key,
-        altText: altText.trim(),
+        altText: uploadedItems[0]?.altText || typedAlt,
         caption: caption.trim(),
+        items: uploadedItems,
       });
       clearSelection();
     }

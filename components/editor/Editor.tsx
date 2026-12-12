@@ -4,7 +4,7 @@ import type { EditorView } from "prosemirror-view";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import Placeholder from "@tiptap/extension-placeholder";
-import Link from "@tiptap/extension-link";
+import { SeoLink as Link } from "./SeoLink";
 import Youtube from "@tiptap/extension-youtube";
 import TipTapImage from "@tiptap/extension-image";
 import { Table } from "@tiptap/extension-table";

@@ -1,6 +1,7 @@
 import type { NextApiHandler } from "next";
 import { IncomingForm } from "formidable";
 import { v2 as cloudinary } from "cloudinary";
+import { requireAdmin } from "../../lib/adminAuth";
 
 // Cấu hình Cloudinary - sử dụng cùng biến môi trường như lib/cloudinary.ts
 const cloudName = process.env.CLOUD_NAME || process.env.CLOUDINARY_CLOUD_NAME;
@@ -80,7 +81,8 @@ const uploadNewImage: NextApiHandler = async (req, res) => {
   }
 };
 
-const handler: NextApiHandler = (req, res) => {
+const handler: NextApiHandler = async (req, res) => {
+  if (!(await requireAdmin(req, res))) return;
   if (req.method === "GET") return getImages(req, res);
   if (req.method === "POST") return uploadNewImage(req, res);
   res.status(405).json({ error: "Method not allowed" });

@@ -1,5 +1,6 @@
 import { FC, useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
+import { MAX_IMAGE_SIZE, MAX_IMAGE_SIZE_LABEL } from "../../utils/r2Limits";
 import {
   FiTrash2,
   FiEdit3,
@@ -78,6 +79,30 @@ const getFolderFromKey = (key: string): string => {
   return "";
 };
 
+// Server trả 409 khi ảnh đang được dùng trong bài viết/dự án/album
+const isInUseError = (err: any) =>
+  err?.response?.status === 409 && err?.response?.data?.code === "IMAGE_IN_USE";
+
+// Hiện danh sách nơi đang dùng ảnh và hỏi người dùng có làm tiếp không
+const confirmInUse = (err: any, action: string): boolean => {
+  const data = err.response.data;
+  const list = (data.usage || []).map((u: any) => `• ${u.label}: ${u.title}`).join("\n");
+  return window.confirm(
+    `${data.error}:\n${list}\n\nNếu ${action}, những nơi trên sẽ bị mất hình. Vẫn tiếp tục?`
+  );
+};
+
+// Gọi API; nếu ảnh đang được dùng thì hỏi lại rồi gọi lần 2 với force: true
+const postWithUsageCheck = async (url: string, body: Record<string, any>, action: string) => {
+  try {
+    return await axios.post(url, body);
+  } catch (err: any) {
+    if (!isInUseError(err)) throw err;
+    if (!confirmInUse(err, action)) return null;
+    return await axios.post(url, { ...body, force: true });
+  }
+};
+
 const R2ImagePicker: FC<Props> = ({
   folders,
   selectedFolder,
@@ -129,6 +154,10 @@ const R2ImagePicker: FC<Props> = ({
     Array.from(fileList).forEach((f) => {
       if (!f.type.startsWith("image/")) {
         toast.warning(`File "${f.name}" không phải định dạng ảnh hợp lệ.`);
+        return;
+      }
+      if (f.size > MAX_IMAGE_SIZE) {
+        toast.warning(`File "${f.name}" vượt quá ${MAX_IMAGE_SIZE_LABEL}.`);
         return;
       }
       newItems.push({
@@ -201,6 +230,7 @@ const R2ImagePicker: FC<Props> = ({
         const { data: presignedData } = await axios.post("/api/r2/upload", {
           filename: currentItem.file.name,
           contentType: currentItem.file.type || "application/octet-stream",
+          size: currentItem.file.size,
           folder: targetDest,
         });
 
@@ -298,7 +328,15 @@ const R2ImagePicker: FC<Props> = ({
     if (!imageToDelete) return;
     setIsDeleting(true);
     try {
-      await axios.post("/api/r2/delete", { key: imageToDelete.key });
+      const result = await postWithUsageCheck(
+        "/api/r2/delete",
+        { key: imageToDelete.key },
+        "xóa ảnh"
+      );
+      if (!result) {
+        setImageToDelete(null);
+        return;
+      }
       toast.success("Đã xóa ảnh thành công!");
       setImages((prev) => prev.filter((item) => item.key !== imageToDelete.key));
       if (activeImage?.key === imageToDelete.key) {
@@ -323,10 +361,13 @@ const R2ImagePicker: FC<Props> = ({
 
     setIsMoving(true);
     try {
-      const { data } = await axios.post("/api/r2/move", {
-        key: imageKey,
-        targetFolder: destFolder,
-      });
+      const result = await postWithUsageCheck(
+        "/api/r2/move",
+        { key: imageKey, targetFolder: destFolder },
+        "chuyển ảnh sang thư mục khác (URL ảnh sẽ đổi)"
+      );
+      if (!result) return;
+      const { data } = result;
 
       toast.success(data.message || `Đã chuyển ảnh sang "${destFolder || "Thư mục gốc"}"!`);
 
@@ -373,10 +414,13 @@ const R2ImagePicker: FC<Props> = ({
 
     setRenamingLoading(true);
     try {
-      const { data } = await axios.post("/api/r2/rename-folder", {
-        oldFolder: selectedFolder,
-        newFolder: cleanNew,
-      });
+      const result = await postWithUsageCheck(
+        "/api/r2/rename-folder",
+        { oldFolder: selectedFolder, newFolder: cleanNew },
+        "đổi tên thư mục (URL các ảnh bên trong sẽ đổi)"
+      );
+      if (!result) return;
+      const { data } = result;
 
       toast.success(data.message || `Đã đổi tên thành "${cleanNew}"`);
       const old = selectedFolder;

@@ -3,6 +3,24 @@ import { PutBucketCorsCommand, GetBucketCorsCommand } from "@aws-sdk/client-s3";
 import r2Client, { R2_BUCKET_NAME, isR2Configured } from "../../../lib/r2";
 import { requireAdmin } from "../../../lib/adminAuth";
 
+// Chỉ cho phép website Q8 và môi trường dev gọi trực tiếp vào bucket
+const getAllowedOrigins = (): string[] => {
+  const origins = new Set<string>([
+    "https://q8design.vn",
+    "https://www.q8design.vn",
+    "http://localhost:3000",
+  ]);
+  [process.env.NEXT_PUBLIC_BASE_URL, process.env.NEXTAUTH_URL, process.env.BASE_URL].forEach((u) => {
+    if (!u) return;
+    try {
+      origins.add(new URL(u.trim()).origin);
+    } catch {
+      // bỏ qua URL không hợp lệ
+    }
+  });
+  return Array.from(origins);
+};
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!(await requireAdmin(req, res))) return;
 
@@ -37,9 +55,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           CORSConfiguration: {
             CORSRules: [
               {
-                AllowedOrigins: ["*"],
-                AllowedMethods: ["GET", "PUT", "POST", "DELETE", "HEAD"],
-                AllowedHeaders: ["*"],
+                AllowedOrigins: getAllowedOrigins(),
+                // Trình duyệt chỉ cần PUT (upload qua presigned URL) và GET/HEAD.
+                // Xóa/di chuyển ảnh luôn đi qua API server.
+                AllowedMethods: ["GET", "PUT", "HEAD"],
+                AllowedHeaders: ["Content-Type"],
                 ExposeHeaders: ["ETag"],
                 MaxAgeSeconds: 3600,
               },
@@ -50,6 +70,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       return res.status(200).json({
         message: "Cấu hình CORS cho R2 bucket thành công!",
+        allowedOrigins: getAllowedOrigins(),
       });
     }
 

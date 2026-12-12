@@ -8,6 +8,7 @@ import Image from "../../models/Image";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "./auth/[...nextauth]";
 import { getToken } from "next-auth/jwt";
+import { requireAdmin } from "../../lib/adminAuth";
 
 // Tắt bodyParser để formidable xử lý request
 export const config = {
@@ -25,10 +26,12 @@ const parseForm = (req: any): Promise<{ files: any; fields: any }> => {
   });
 };
 
-const handler: NextApiHandler = (req, res) => {
+const handler: NextApiHandler = async (req, res) => {
   const { method } = req;
   switch (method) {
     case "POST": {
+      // Upload ảnh chỉ dành cho admin (trước đây chỉ cần đăng nhập)
+      if (!(await requireAdmin(req, res))) return;
       const { multiple, type } = req.query;
       if (type === "avatar") {
         return uploadAvatar(req, res);
