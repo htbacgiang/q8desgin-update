@@ -5,8 +5,9 @@ import {
   DeleteObjectCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
-import r2Client, { R2_BUCKET_NAME, isR2Configured } from "../../../lib/r2";
+import r2Client, { R2_BUCKET_NAME, isR2Configured, getPublicUrl } from "../../../lib/r2";
 import { requireAdmin } from "../../../lib/adminAuth";
+import { findImageUsage } from "../../../lib/r2-usage";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -23,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { oldFolder, newFolder } = req.body || {};
+    const { oldFolder, newFolder, force } = req.body || {};
 
     if (!oldFolder || typeof oldFolder !== "string" || !newFolder || typeof newFolder !== "string") {
       return res.status(400).json({ error: "Vui lòng cung cấp cả oldFolder và newFolder" });
@@ -57,6 +58,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (cleanOld === cleanNew) {
       return res.status(200).json({ message: "Tên thư mục không thay đổi", folder: cleanNew });
+    }
+
+    // Đổi tên thư mục làm đổi URL mọi ảnh bên trong -> hỏi lại nếu có ảnh đang được dùng
+    if (force !== true) {
+      const usage = await findImageUsage(getPublicUrl(`${cleanOld}/`));
+      if (usage.length > 0) {
+        return res.status(409).json({
+          error: "Thư mục có ảnh đang được sử dụng",
+          code: "IMAGE_IN_USE",
+          usage,
+        });
+      }
     }
 
     const oldPrefix = `${cleanOld}/`;

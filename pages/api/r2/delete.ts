@@ -1,6 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
-import r2Client, { R2_BUCKET_NAME, isR2Configured } from "../../../lib/r2";
+import r2Client, { R2_BUCKET_NAME, isR2Configured, getPublicUrl } from "../../../lib/r2";
+import { findImageUsage } from "../../../lib/r2-usage";
+
 import { requireAdmin } from "../../../lib/adminAuth";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,7 +26,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: "Thiếu thông tin key của object cần xóa" });
     }
 
-    const cleanKey = key.trim();
+    const cleanKey = key.trim().replace(/^\/+/, "");
+    const force = req.body?.force === true || req.query.force === "true";
+
+    // Ảnh đang dùng trong bài viết/dự án/album: hỏi lại trước khi xóa
+    if (!force) {
+      const usage = await findImageUsage(getPublicUrl(cleanKey));
+      if (usage.length > 0) {
+        return res.status(409).json({
+          error: "Ảnh đang được sử dụng",
+          code: "IMAGE_IN_USE",
+          usage,
+        });
+      }
+    }
 
     await r2Client.send(
       new DeleteObjectCommand({

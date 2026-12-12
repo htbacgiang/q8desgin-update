@@ -1,9 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { randomUUID } from "crypto";
 import r2Client, { R2_BUCKET_NAME, getPublicUrl, isR2Configured, getUniqueR2Key } from "../../../lib/r2";
 import { requireAdmin } from "../../../lib/adminAuth";
+import { MAX_IMAGE_SIZE, MAX_IMAGE_SIZE_LABEL, isImageContentType } from "../../../utils/r2Limits";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -20,10 +20,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { filename, contentType, folder } = req.body || {};
+    const { filename, contentType, folder, size } = req.body || {};
 
     if (!filename || typeof filename !== "string") {
       return res.status(400).json({ error: "Thiếu tên file (filename) hoặc không hợp lệ" });
+    }
+
+    if (!isImageContentType(contentType)) {
+      return res.status(400).json({ error: "Chỉ cho phép upload file hình ảnh" });
+    }
+
+    const fileSize = Number(size);
+    if (!Number.isFinite(fileSize) || fileSize <= 0) {
+      return res.status(400).json({ error: "Thiếu dung lượng file (size) hoặc không hợp lệ" });
+    }
+    if (fileSize > MAX_IMAGE_SIZE) {
+      return res.status(400).json({ error: `Ảnh vượt quá dung lượng cho phép (${MAX_IMAGE_SIZE_LABEL})` });
     }
 
     const cleanFolder = (folder && typeof folder === "string" ? folder : "")
@@ -32,12 +44,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const key = await getUniqueR2Key(filename, cleanFolder);
 
-    const safeContentType = contentType && typeof contentType === "string" ? contentType : "application/octet-stream";
-
+    // Ký cả ContentType và ContentLength: URL chỉ dùng được cho đúng loại và đúng dung lượng file đã khai
     const command = new PutObjectCommand({
       Bucket: R2_BUCKET_NAME,
       Key: key,
-      ContentType: safeContentType,
+      ContentType: contentType.trim(),
+      ContentLength: fileSize,
     });
 
     const uploadUrl = await getSignedUrl(r2Client, command, { expiresIn: 3600 });

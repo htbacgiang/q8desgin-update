@@ -1,6 +1,7 @@
 import multiparty from "multiparty";
 import cloudinary from "cloudinary";
 import { mongooseConnect } from "../../lib/mongoose";
+import { requireAdmin } from "../../lib/adminAuth";
 
 // Kiểm tra và validate các biến môi trường Cloudinary
 const cloudName = process.env.CLOUD_NAME || process.env.CLOUDINARY_CLOUD_NAME;
@@ -18,6 +19,8 @@ cloudinary.v2.config({
 });
 
 export default async function handle(req, res) {
+  if (!(await requireAdmin(req, res))) return;
+
   // Kiểm tra cấu hình Cloudinary trước khi xử lý
   if (!cloudName || !apiKey || !apiSecret) {
     return res.status(500).json({ 

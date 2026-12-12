@@ -4,7 +4,12 @@ import { randomUUID } from "crypto";
 import * as path from "path";
 import r2Client, { R2_BUCKET_NAME, getPublicUrl, getUniqueR2Key } from "./r2";
 
-export const uploadToR2 = async (filePath: string, folder = "uploads", originalName?: string) => {
+export const uploadToR2 = async (
+  filePath: string,
+  folder = "uploads",
+  originalName?: string,
+  contentType?: string
+) => {
   const fileBuffer = readFileSync(filePath);
   const filename = originalName || path.basename(filePath);
   const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");
@@ -15,6 +20,7 @@ export const uploadToR2 = async (filePath: string, folder = "uploads", originalN
       Bucket: R2_BUCKET_NAME,
       Key: key,
       Body: fileBuffer,
+      ...(contentType ? { ContentType: contentType } : {}),
     })
   );
 

@@ -65,6 +65,9 @@ export const cleanFilename = (filename: string): { base: string; ext: string; fu
  * Tạo key lưu trữ trên R2 theo tên file gốc (không có mã UUID phía trước).
  * Nếu file cùng tên đã tồn tại trong thư mục, tự động thêm số đếm -1, -2 để tránh ghi đè.
  */
+const isNotFound = (err: any) =>
+  err?.name === "NotFound" || err?.$metadata?.httpStatusCode === 404;
+
 export const getUniqueR2Key = async (filename: string, folder = ""): Promise<string> => {
   const { base, ext, fullName } = cleanFilename(filename);
   const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");
@@ -93,15 +96,15 @@ export const getUniqueR2Key = async (filename: string, folder = ""): Promise<str
         );
         counter++;
       } catch (err: any) {
-        if (err.name === "NotFound" || err.$metadata?.httpStatusCode === 404) {
-          return candidateKey;
-        }
-        return candidateKey;
+        if (isNotFound(err)) return candidateKey;
+        throw err;
       }
     }
   } catch (err: any) {
-    // Chưa tồn tại -> dùng initialKey
-    return initialKey;
+    // Chưa tồn tại -> dùng initialKey. Lỗi khác (sai quyền, mạng...) thì báo ra,
+    // không coi là "chưa có file" để tránh ghi đè ảnh đang dùng.
+    if (isNotFound(err)) return initialKey;
+    throw err;
   }
 };
 

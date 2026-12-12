@@ -189,6 +189,7 @@ const AuthorsDashboard: NextPage<Props> = ({ initialAuthors }) => {
       const { data } = await axios.post("/api/r2/upload", {
         filename: file.name,
         contentType: file.type,
+        size: file.size,
         folder: "thumbnail",
       });
       await axios.put(data.uploadUrl, file, {

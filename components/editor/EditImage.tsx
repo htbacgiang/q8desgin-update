@@ -423,6 +423,7 @@ const EditImage: FC<Props> = ({ editor }) => {
         const { data: presignedData } = await axios.post("/api/r2/upload", {
           filename: cleanFileName,
           contentType: "image/webp",
+          size: newFile.size,
           folder: destFolder,
         });
 

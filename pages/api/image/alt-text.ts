@@ -5,6 +5,7 @@ import { authOptions } from "../auth/[...nextauth]";
 import { getToken } from "next-auth/jwt";
 import Image from "../../../models/Image";
 import cloudinary from "../../../lib/cloudinary";
+import { requireAdmin } from "../../../lib/adminAuth";
 
 const handler: NextApiHandler = async (req, res) => {
   const { method } = req;
@@ -14,6 +15,8 @@ const handler: NextApiHandler = async (req, res) => {
   if (method !== "PUT") {
     return res.status(405).json({ error: "Method not allowed" });
   }
+
+  if (!(await requireAdmin(req, res))) return;
 
   try {
     console.log("Request body:", req.body);

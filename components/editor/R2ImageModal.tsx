@@ -14,6 +14,8 @@ export interface R2ImageSelectionResult {
   alignment?: "left" | "center" | "right";
   objectFit?: "cover" | "contain";
   objectPosition?: string;
+  /** Các ảnh tiếp theo khi upload nhiều ảnh: chèn liền sau ảnh đầu tiên */
+  extra?: { src: string; altText?: string }[];
 }
 
 interface Props extends ModalProps {
@@ -117,6 +119,7 @@ const R2ImageModal: FC<Props> = ({
       alignment: payload.alignment,
       objectFit: payload.objectFit,
       objectPosition: (payload as any).objectPosition || "50% 50%",
+      extra: (payload.items || []).slice(1).map((it) => ({ src: it.url, altText: it.altText })),
     });
     onClose?.();
   };

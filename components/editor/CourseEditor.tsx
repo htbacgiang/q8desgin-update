@@ -3,7 +3,7 @@ import { useEditor, EditorContent, getMarkRange, Range } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Underline } from "@tiptap/extension-underline";
 import { Placeholder } from "@tiptap/extension-placeholder";
-import { Link } from "@tiptap/extension-link";
+import { SeoLink as Link } from "./SeoLink";
 import { Youtube } from "@tiptap/extension-youtube";
 import { Image as TipTapImage } from "@tiptap/extension-image";
 import { TextStyle } from "@tiptap/extension-text-style";

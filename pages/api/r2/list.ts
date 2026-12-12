@@ -1,12 +1,15 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import r2Client, { R2_BUCKET_NAME, getPublicUrl, isR2Configured } from "../../../lib/r2";
+import { requireAdmin } from "../../../lib/adminAuth";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
     res.setHeader("Allow", ["GET"]);
     return res.status(405).json({ error: `Method ${req.method} not allowed` });
   }
+
+  if (!(await requireAdmin(req, res))) return;
 
   if (!isR2Configured()) {
     return res.status(500).json({
@@ -25,15 +28,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    const command = new ListObjectsV2Command({
-      Bucket: R2_BUCKET_NAME,
-      Prefix: prefix || undefined,
-      MaxKeys: 1000,
-    });
+    // R2 trả tối đa 1000 object mỗi lần: lặp hết các trang để không bỏ sót ảnh mới
+    const contents: any[] = [];
+    let continuationToken: string | undefined = undefined;
+    do {
+      const response: any = await r2Client.send(
+        new ListObjectsV2Command({
+          Bucket: R2_BUCKET_NAME,
+          Prefix: prefix || undefined,
+          MaxKeys: 1000,
+          ContinuationToken: continuationToken,
+        })
+      );
+      contents.push(...(response.Contents || []));
+      continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+    } while (continuationToken);
 
-    const response = await r2Client.send(command);
-
-    const items = (response.Contents || [])
+    const items = contents
       .filter((item: any) => {
         if (!item.Key) return false;
         // Loại bỏ placeholder folder object (kết thúc bằng /)

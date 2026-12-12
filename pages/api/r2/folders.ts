@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import r2Client, { R2_BUCKET_NAME, isR2Configured } from "../../../lib/r2";
+import { requireAdmin } from "../../../lib/adminAuth";
 
 const sanitizeSegment = (s: string) =>
   s
@@ -11,6 +12,8 @@ const sanitizeSegment = (s: string) =>
     .replace(/^-|-$/g, "");
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (!(await requireAdmin(req, res))) return;
+
   if (!isR2Configured()) {
     return res.status(500).json({
       error: "Cấu hình Cloudflare R2 chưa đầy đủ. Vui lòng kiểm tra các biến môi trường R2.",
