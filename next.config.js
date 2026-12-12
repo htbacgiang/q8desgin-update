@@ -86,6 +86,11 @@
           hostname: "q8design.vn",
         },
         {
+          // Ảnh Cloudflare R2 (R2_PUBLIC_URL)
+          protocol: "https",
+          hostname: "img.q8design.vn",
+        },
+        {
           protocol: "https",
           hostname: "example.com",
         },

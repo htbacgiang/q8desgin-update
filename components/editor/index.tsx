@@ -15,7 +15,6 @@ import { SeoLink as Link } from "./SeoLink";
 import ToolBar from "./ToolBar";
 import EditLink from "./Link/EditLink";
 import EditImage from "./EditImage";
-import GalleryModal, { ImageSelectionResult } from "./GalleryModal";
 import R2MultiGalleryModal from "./GalleryModal/R2MultiGalleryModal";
 import R2ImageModal, { R2ImageSelectionResult } from "./R2ImageModal";
 import axios from "axios";
@@ -57,7 +56,6 @@ const Editor: FC<Props> = ({
   defaultFolder = "",
 }): JSX.Element => {
   const [selectionRange, setSelectionRange] = useState<Range>();
-  const [showGallery, setShowGallery] = useState(false);
   const [showR2Modal, setShowR2Modal] = useState(false);
   const [showR2GalleryModal, setShowR2GalleryModal] = useState(false);
 
@@ -77,7 +75,6 @@ const Editor: FC<Props> = ({
     []
   );
 
-  const [uploading, setUploading] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [isDraft, setIsDraft] = useState(true); // Mặc định là nháp khi tạo mới
@@ -117,7 +114,6 @@ const Editor: FC<Props> = ({
   };
 
   const [postAuthorId, setPostAuthorId] = useState("");
-  const [images, setImages] = useState<{ src: string; altText?: string; id?: string }[]>([]);
   const [seoInitialValue, setSeoInitialValue] = useState<SeoResult>();
   const [post, setPost] = useState<FinalPost>({
     title: "",
@@ -132,54 +128,6 @@ const Editor: FC<Props> = ({
 
   // Kiểm tra xem có phải đang tạo bài viết mới không
   const isCreatingNewPost = !initialValue?.id;
-
-  const fetchImages = async () => {
-    try {
-      const { data } = await axios("/api/image");
-      setImages(data.images || []);
-    } catch (error: any) {
-      setImages([]);
-    }
-  };
-
-  const handleImageUpload = async (imageData: File | { file: File; altText: string }) => {
-    setUploading(true);
-
-    try {
-      const formData = new FormData();
-      let fileToUpload: File;
-      let altText = "";
-
-      if (typeof imageData === "object" && "file" in imageData && "altText" in imageData) {
-        fileToUpload = imageData.file;
-        altText = imageData.altText || "";
-      } else {
-        fileToUpload = imageData as File;
-        altText = "";
-      }
-
-      formData.append("image", fileToUpload);
-      formData.append("altText", altText);
-
-      const { data } = await axios.post("/api/image", formData);
-
-      const newImage = {
-        src: data.src,
-        altText: data.altText || altText,
-        id: data.id || data._id,
-      };
-      setImages([newImage, ...images]);
-      await fetchImages();
-
-      toast.success("Upload ảnh thành công!");
-    } catch (error: any) {
-      const errorMessage =
-        error.response?.data?.error || error.message || "Không thể upload ảnh. Vui lòng thử lại!";
-      toast.error(errorMessage);
-    } finally {
-      setUploading(false);
-    }
-  };
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -248,7 +196,7 @@ const Editor: FC<Props> = ({
 
     const saveSelection = () => {
       // Chỉ lưu vị trí khi các modal chọn ảnh đang đóng
-      if (!showR2Modal && !showGallery && !showR2GalleryModal) {
+      if (!showR2Modal && !showR2GalleryModal) {
         const { from, to } = editor.state.selection;
         lastSelectionRef.current = { from, to };
       }
@@ -260,7 +208,7 @@ const Editor: FC<Props> = ({
       editor.off("selectionUpdate", saveSelection);
       editor.off("focus", saveSelection);
     };
-  }, [editor, showR2Modal, showGallery, showR2GalleryModal]);
+  }, [editor, showR2Modal, showR2GalleryModal]);
 
   const openR2Modal = () => {
     if (editor) {
@@ -270,48 +218,12 @@ const Editor: FC<Props> = ({
     setShowR2Modal(true);
   };
 
-  const openGalleryModal = () => {
-    if (editor) {
-      const { from, to } = editor.state.selection;
-      lastSelectionRef.current = { from, to };
-    }
-    setShowGallery(true);
-  };
-
   const openR2GalleryModal = () => {
     if (editor) {
       const { from, to } = editor.state.selection;
       lastSelectionRef.current = { from, to };
     }
     setShowR2GalleryModal(true);
-  };
-
-  const handleImageSelection = (result: ImageSelectionResult) => {
-    if (!editor) return;
-    const target = lastSelectionRef.current;
-
-    if (target && typeof target.from === "number") {
-      try {
-        const docSize = editor.state.doc.content.size;
-        const validFrom = Math.min(Math.max(0, target.from), docSize);
-        const validTo = Math.min(Math.max(0, target.to), docSize);
-        editor.commands.setTextSelection({ from: validFrom, to: validTo });
-      } catch (err) {
-        console.warn("Không thể khôi phục vị trí con trỏ:", err);
-      }
-    }
-
-    (editor.chain().focus() as any)
-      .setImage({
-        src: result.src,
-        alt: result.altText || "",
-        caption: (result as any).caption || "",
-        width: "100%",
-        aspectRatio: "auto",
-        alignment: "center",
-        pos: target?.from,
-      })
-      .run();
   };
 
   const handleR2ImageSelection = (result: R2ImageSelectionResult) => {
@@ -448,6 +360,8 @@ const Editor: FC<Props> = ({
         formData.append("thumbnail", post.thumbnail);
       } else if (typeof post.thumbnail === "string" && post.thumbnail) {
         formData.append("thumbnailUrl", post.thumbnail);
+      } else if (post.thumbnail === "") {
+        formData.append("removeThumbnail", "true");
       }
 
       const { data } = await axios.post("/api/posts/draft", formData);
@@ -558,6 +472,8 @@ const Editor: FC<Props> = ({
               formData.append("thumbnail", post.thumbnail);
             } else if (typeof post.thumbnail === "string" && post.thumbnail) {
               formData.append("thumbnailUrl", post.thumbnail);
+            } else if (post.thumbnail === "") {
+              formData.append("removeThumbnail", "true");
             }
 
             const { data } = await axios.post("/api/posts/draft", formData);
@@ -598,10 +514,6 @@ const Editor: FC<Props> = ({
       editor.commands.setTextSelection(selectionRange);
     }
   }, [editor, selectionRange]);
-
-  useEffect(() => {
-    fetchImages();
-  }, []);
 
   useEffect(() => {
     if (initialValue) {
@@ -704,7 +616,6 @@ const Editor: FC<Props> = ({
               <div className="relative z-[60] bg-gray-50 border-b border-gray-200 p-2 flex-shrink-0 sticky top-0">
                 <ToolBar
                   editor={editor}
-                  onOpenImageClick={openGalleryModal}
                   onOpenR2ModalClick={openR2Modal}
                   onOpenR2GalleryClick={openR2GalleryModal}
                 />
@@ -941,14 +852,6 @@ const Editor: FC<Props> = ({
         </div>
       </div>
 
-      <GalleryModal
-        visible={showGallery}
-        onClose={() => setShowGallery(false)}
-        onSelect={handleImageSelection}
-        images={images}
-        onFileSelect={handleImageUpload}
-        uploading={uploading}
-      />
       <R2ImageModal
         visible={showR2Modal}
         onClose={() => setShowR2Modal(false)}

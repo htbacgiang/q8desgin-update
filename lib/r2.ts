@@ -5,7 +5,10 @@ export const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID || "";
 export const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID || "";
 export const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY || "";
 export const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME || "";
-export const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL || "").replace(/\/+$/, "");
+// Thiếu giao thức (vd "img.q8design.vn") thì trình duyệt hiểu là đường dẫn tương đối -> ảnh hỏng
+const rawPublicUrl = (process.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+export const R2_PUBLIC_URL =
+  rawPublicUrl && !/^https?:\/\//i.test(rawPublicUrl) ? `https://${rawPublicUrl}` : rawPublicUrl;
 
 export const isR2Configured = (): boolean => {
   return Boolean(

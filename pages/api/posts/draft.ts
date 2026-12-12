@@ -112,6 +112,8 @@ const saveDraft: NextApiHandler = async (req, res) => {
           existingPost.thumbnail = { url, public_id };
         } else if (thumbnailUrl && typeof thumbnailUrl === "string" && thumbnailUrl.trim()) {
           existingPost.thumbnail = { url: thumbnailUrl.trim(), public_id: "" };
+        } else if ((fields as any).removeThumbnail === "true") {
+          existingPost.thumbnail = undefined;
         }
 
         await existingPost.save();

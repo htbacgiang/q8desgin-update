@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { IncomingForm } from "formidable";
+import { promises as fsp } from "fs";
 import { uploadToR2 } from "../../../lib/r2-upload";
 import { isR2Configured } from "../../../lib/r2";
 import { requireAdmin } from "../../../lib/adminAuth";
@@ -37,9 +38,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
   }
 
+  let tempPath: string | undefined;
   try {
     const { files, fields } = await parseForm(req);
     const fileObj = Array.isArray(files.file) ? files.file[0] : files.file;
+    tempPath = fileObj?.filepath;
 
     if (!fileObj || !fileObj.filepath) {
       return res.status(400).json({ error: "Không tìm thấy file tải lên" });
@@ -62,5 +65,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(500).json({
       error: error?.message || "Lỗi máy chủ khi upload ảnh lên R2",
     });
+  } finally {
+    // Xóa file tạm formidable để lại trong thư mục tmp của server
+    if (tempPath) await fsp.unlink(tempPath).catch(() => {});
   }
 }

@@ -27,6 +27,9 @@ export const generateFormData = (post: FinalPost) => {
       } else if (typeof value === "string" && value.trim()) {
         formData.append("thumbnail", value.trim());
         formData.append("thumbnailUrl", value.trim());
+      } else if (value === "") {
+        // Người dùng đã bấm xóa ảnh đại diện
+        formData.append("removeThumbnail", "true");
       }
     } else if (key === "isFeatured") {
       formData.append("isFeatured", value ? "true" : "false");

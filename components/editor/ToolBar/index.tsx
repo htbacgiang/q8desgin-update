@@ -288,9 +288,11 @@ const ToolBar: FC<Props> = ({
         <EmbedImage onSubmit={handleEmbedImage} onToggle={onDropdownToggle} />
         
         {/* Cloudinary Gallery */}
-        <Button onClick={onOpenImageClick}>
-          <BsImageFill title="Chèn một ảnh (Cloudinary)" />
-        </Button>
+        {onOpenImageClick && (
+          <Button onClick={onOpenImageClick}>
+            <BsImageFill title="Chèn một ảnh (Cloudinary)" />
+          </Button>
+        )}
 
         {/* Cloudflare R2 Upload & Media Manager */}
         {onOpenR2ModalClick && (
